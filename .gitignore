@@ -1,0 +1,23 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Vite
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Tools and OS
+.playwright-cli/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

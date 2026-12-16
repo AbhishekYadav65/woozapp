@@ -1,0 +1,6 @@
+# Test/dev tooling on top of the runtime requirements.
+-r requirements.txt
+pytest==9.2.0
+pytest-asyncio==1.5.0
+aiohttp==3.14.5
+ruff==0.17.7

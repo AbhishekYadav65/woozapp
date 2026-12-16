@@ -1,0 +1,15 @@
+# Runtime dependencies, pinned. Install with: pip install -r requirements.txt
+fastapi==0.168.1
+starlette==1.10.0
+uvicorn[standard]==0.57.0
+python-socketio==5.20.0
+python-engineio==4.15.3
+SQLAlchemy[asyncio]==2.0.59
+asyncpg==0.32.0
+alembic==1.20.1
+pydantic==2.14.4
+pydantic-settings==2.16.4
+PyJWT==2.15.1
+argon2-cffi==25.1.0
+phonenumbers==9.0.45
+httpx==0.29.0

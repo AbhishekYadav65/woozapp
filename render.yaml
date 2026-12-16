@@ -1,0 +1,44 @@
+# Render Blueprint for the WoozApp backend (FastAPI + Socket.IO on one ASGI app).
+# Dashboard: New > Blueprint > pick this repo. Values marked `sync: false` are asked for once, at creation.
+services:
+  - type: web
+    name: woozapp-api
+    runtime: python
+    rootDir: backend
+    plan: free # sleeps after 15 min idle (~1 min cold start); use starter or above for an always-on demo
+    region: singapore
+    # Presence, rate limits and the logout denylist live in process memory: keep exactly one instance.
+    numInstances: 1
+    buildCommand: pip install -r requirements.txt
+    # Migrations take a Postgres advisory lock, and the seed is idempotent, so running both on every start is safe.
+    # (On paid plans you can move the first two steps to preDeployCommand.)
+    startCommand: alembic upgrade head && python -m app.scripts.seed && uvicorn app.main:asgi_app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL # Supabase > Connect > Session pooler (port 5432), with ?sslmode=require
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: API_KEY_PEPPER # never change after keys are issued: every existing API key would stop working
+        generateValue: true
+      - key: CORS_ORIGINS # e.g. https://woozapp.vercel.app (comma-separated, no trailing slash)
+        sync: false
+      - key: CORS_ORIGIN_REGEX # optional, for Vercel previews; leave empty to disable
+        sync: false
+      - key: DEFAULT_PHONE_REGION
+        value: IN
+      - key: ADMIN_PHONE
+        sync: false
+      - key: ADMIN_PASSWORD # at least 12 characters
+        sync: false
+      - key: DEMO_MODE # true shows one-click demo logins on the login page
+        value: "false"
+      - key: SEED_DEMO_DATA # true creates Abhishek / Rahul / Priya with DEMO_PASSWORD
+        value: "false"
+      - key: DEMO_PASSWORD
+        sync: false

@@ -1,0 +1,121 @@
+@import 'tailwindcss';
+
+/* Tokens: see DESIGN.md. Components use these names, never raw hex. */
+@theme {
+  --font-sans: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'SF Pro Text', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+
+  --color-ink: #1b2421;
+  --color-ink-2: #5a6662;
+  --color-ink-3: #667370;
+  --color-line: #e3e7e5;
+  --color-line-strong: #cfd6d3;
+  --color-panel: #f6f7f6;
+  --color-hover: #f0f2f1;
+  --color-canvas: #efede7;
+
+  --color-brand-50: #eaf6ef;
+  --color-brand-100: #d3eedf;
+  --color-brand-200: #a9dcc0;
+  --color-brand-500: #16a060;
+  --color-brand-600: #0b7a49;
+  --color-brand-700: #0a6b40;
+  --color-brand-800: #085535;
+
+  --color-bubble-out: #dcf4e6;
+  --color-tick-read: #1e74c4;
+  --color-danger: #c2362b;
+  --color-danger-50: #fbeceb;
+  --color-warning: #9a5b0b;
+  --color-warning-50: #fdf3e3;
+
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+
+  --shadow-bubble: 0 1px 0.5px rgb(11 20 26 / 0.13);
+  --shadow-pop: 0 8px 24px -6px rgb(16 24 22 / 0.18), 0 2px 6px -2px rgb(16 24 22 / 0.08);
+  --shadow-card: 0 1px 2px rgb(16 24 22 / 0.06);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-rise: rise 140ms var(--ease-out);
+  --animate-typing: typing 1.2s infinite ease-in-out;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes typing {
+    0%,
+    60%,
+    100% {
+      opacity: 0.3;
+      transform: translateY(0);
+    }
+    30% {
+      opacity: 1;
+      transform: translateY(-2px);
+    }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-panel font-sans text-base text-ink;
+    caret-color: var(--color-brand-600);
+  }
+  ::selection {
+    background: var(--color-brand-100);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-ink-3);
+  }
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(16 24 22 / 0.2) transparent;
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Faint dot texture so bubbles lift off the chat canvas without a decorative wallpaper. */
+.chat-canvas {
+  background-color: var(--color-canvas);
+  background-image: radial-gradient(rgb(16 24 22 / 0.045) 1px, transparent 1px);
+  background-size: 18px 18px;
+}

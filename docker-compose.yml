@@ -1,0 +1,34 @@
+# Local stack: Postgres + backend. The frontend runs with `npm run dev` in frontend/.
+#   docker compose up --build      then open http://localhost:5173 after starting the frontend
+# Demo credentials below are for this local stack only.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: woozapp
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 20
+
+  api:
+    build: ./backend
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["8000:8000"]
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/woozapp
+      CORS_ORIGINS: http://localhost:5173
+      DEMO_MODE: "true"
+      SEED_DEMO_DATA: "true"
+      DEMO_PASSWORD: demo-pass-123
+      ADMIN_PHONE: "+919876543200"
+      ADMIN_PASSWORD: local-admin-pass
+
+volumes:
+  pgdata:
