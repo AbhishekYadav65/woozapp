@@ -78,6 +78,20 @@ def upgrade() -> None:
         op.f("ck_messages_message_type"), "messages", "message_type IN ('text', 'notification', 'voice')"
     )
 
+    # Same lock-down as 0001: on Supabase, keep the new table out of the public Data API.
+    op.execute("ALTER TABLE media ENABLE ROW LEVEL SECURITY")
+    op.execute("""
+    DO $$
+    DECLARE r text;
+    BEGIN
+      FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+          EXECUTE format('REVOKE ALL ON TABLE media FROM %I', r);
+        END IF;
+      END LOOP;
+    END $$;
+    """)
+
 
 def downgrade() -> None:
     op.execute("DELETE FROM messages WHERE message_type = 'voice' OR recipient_integration_id IS NOT NULL")
