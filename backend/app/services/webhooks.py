@@ -23,11 +23,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.database.session import SessionLocal
-from app.models import Webhook, WebhookDelivery
+from app.models import Message, Webhook, WebhookDelivery
+from app.socket.server import emit_to_user
 
 log = logging.getLogger("woozapp.webhooks")
 
-EVENTS = ("message.sent", "message.delivered", "message.read", "message.failed")
+EVENTS = ("message.sent", "message.delivered", "message.read", "message.failed", "message.received")
 LEASE_SECONDS = 60
 BATCH = 20
 
@@ -98,6 +99,7 @@ async def dispatch_due(client: httpx.AsyncClient) -> int:
                 .returning(
                     WebhookDelivery.id,
                     WebhookDelivery.webhook_id,
+                    WebhookDelivery.event_type,
                     WebhookDelivery.payload,
                     WebhookDelivery.attempt_count,
                 )
@@ -113,9 +115,12 @@ async def dispatch_due(client: httpx.AsyncClient) -> int:
 
     results = await asyncio.gather(*(_send(client, hooks.get(r.webhook_id), r.payload) for r in leased))
 
+    received: list[uuid.UUID] = []  # user replies the application has now accepted
     async with SessionLocal() as db:
         for row, (status, error) in zip(leased, results, strict=True):
             ok = status is not None and 200 <= status < 300
+            if ok and row.event_type == "message.received":
+                received.append(uuid.UUID(row.payload["data"]["message_id"]))
             values: dict = {"response_status": status, "last_error": None if ok else error}
             if ok:
                 values |= {"next_retry_at": None, "delivered_at": datetime.now(UTC)}
@@ -125,7 +130,32 @@ async def dispatch_due(client: httpx.AsyncClient) -> int:
                 values["next_retry_at"] = datetime.now(UTC) + _backoff(row.attempt_count)
             await db.execute(update(WebhookDelivery).where(WebhookDelivery.id == row.id).values(**values))
         await db.commit()
+    if received:
+        await _mark_reply_delivered(received)
     return len(leased)
+
+
+async def _mark_reply_delivered(message_ids: list[uuid.UUID]) -> None:
+    """A user's message to an application counts as delivered once the app's webhook answered 2xx."""
+    async with SessionLocal() as db:
+        rows = (
+            await db.execute(
+                update(Message)
+                .where(Message.id.in_(message_ids), Message.status == "sent")
+                .values(status="delivered", delivered_at=text("now()"))
+                .returning(Message.id, Message.conversation_id, Message.sender_user_id, Message.delivered_at)
+                .execution_options(synchronize_session=False)
+            )
+        ).all()
+        await db.commit()
+    for r in rows:
+        if r.sender_user_id:
+            payload = {
+                "conversation_id": str(r.conversation_id),
+                "message_ids": [str(r.id)],
+                "delivered_at": r.delivered_at.isoformat(),
+            }
+            await emit_to_user("message:delivered", payload, r.sender_user_id)
 
 
 async def _send(client: httpx.AsyncClient, hook: Webhook | None, payload: dict) -> tuple[int | None, str | None]:

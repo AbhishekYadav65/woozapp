@@ -1,7 +1,7 @@
 import json
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
@@ -128,7 +128,8 @@ class MessageOut(ORM):
     conversation_id: uuid.UUID
     sender_user_id: uuid.UUID | None
     sender_integration_id: uuid.UUID | None
-    recipient_user_id: uuid.UUID
+    recipient_user_id: uuid.UUID | None
+    recipient_integration_id: uuid.UUID | None = None
     message_type: str
     content: str
     metadata: dict[str, Any] = Field(validation_alias="meta")
@@ -144,6 +145,7 @@ class IntegrationBrief(BaseModel):
     name: str
     description: str
     icon: str
+    accepts_replies: bool = False
 
 
 class ConversationOut(BaseModel):
@@ -205,6 +207,7 @@ class IntegrationCreateIn(BaseModel):
     name: Name
     description: str = Field(default="", max_length=500)
     icon: str = Field(default="", max_length=8)
+    accepts_replies: bool = False
 
 
 class IntegrationUpdateIn(BaseModel):
@@ -212,6 +215,7 @@ class IntegrationUpdateIn(BaseModel):
     description: str | None = Field(default=None, max_length=500)
     icon: str | None = Field(default=None, max_length=8)
     is_active: bool | None = None
+    accepts_replies: bool | None = None
 
 
 class ApiKeyCreateIn(BaseModel):
@@ -243,6 +247,7 @@ class IntegrationOut(ORM):
     description: str
     icon: str
     is_active: bool
+    accepts_replies: bool = False
     created_at: datetime
     updated_at: datetime
     active_key_count: int = 0
@@ -293,14 +298,13 @@ class Page[T](BaseModel):
 
 # ---------- webhooks ----------
 
-WebhookEvent = Literal["message.sent", "message.delivered", "message.read", "message.failed"]
+WebhookEvent = Literal["message.sent", "message.delivered", "message.read", "message.failed", "message.received"]
+ALL_WEBHOOK_EVENTS: list[str] = list(get_args(WebhookEvent))
 
 
 class WebhookCreateIn(BaseModel):
     endpoint_url: HttpUrl
-    events: list[WebhookEvent] = Field(
-        default_factory=lambda: ["message.sent", "message.delivered", "message.read", "message.failed"], min_length=1
-    )
+    events: list[WebhookEvent] = Field(default_factory=lambda: list(ALL_WEBHOOK_EVENTS), min_length=1)
 
     @field_validator("endpoint_url")
     @classmethod

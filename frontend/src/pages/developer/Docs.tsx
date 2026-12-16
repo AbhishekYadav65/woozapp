@@ -256,6 +256,7 @@ const toc = [
   ['idempotency', 'Idempotency'],
   ['errors', 'Errors and limits'],
   ['webhooks', 'Webhooks'],
+  ['voice', 'Voice notes and replies'],
 ]
 
 export function Docs() {
@@ -411,8 +412,9 @@ export function Docs() {
         <Section id="webhooks" title="Webhooks">
           <p>
             Optional. Add an endpoint on the integration page to receive <code className="font-mono text-sm">message.sent</code>,{' '}
-            <code className="font-mono text-sm">message.delivered</code>, <code className="font-mono text-sm">message.read</code>{' '}
-            and <code className="font-mono text-sm">message.failed</code> (a bulk item that could not be accepted). Failed
+            <code className="font-mono text-sm">message.delivered</code>, <code className="font-mono text-sm">message.read</code>,{' '}
+            <code className="font-mono text-sm">message.failed</code> (a bulk item that could not be accepted) and{' '}
+            <code className="font-mono text-sm">message.received</code> (a user replied in a two-way app). Failed
             deliveries are retried with exponential backoff, up to 6 attempts.
           </p>
           <p>
@@ -423,6 +425,23 @@ export function Docs() {
             on the event id.
           </p>
           <Code label="Python: verify a signature">{verifyWebhook}</Code>
+        </Section>
+
+        <Section id="voice" title="Voice notes and replies">
+          <p>
+            <code className="font-mono text-sm">POST /integrations/messages/voice?to=&lt;number&gt;&amp;duration_ms=&amp;caption=</code>{' '}
+            sends a voice note. The request body is the audio itself, with its{' '}
+            <code className="font-mono text-sm">Content-Type</code> (WebM, OGG, MP4/M4A, AAC, MP3 or WAV), at most 2 MB and 3
+            minutes. The response matches a text send, plus <code className="font-mono text-sm">media_id</code>.
+          </p>
+          <p>
+            Turn on <strong>Users can reply</strong> for an integration to show a message box in its chat. Each reply, typed or
+            recorded, is sent to your webhook as <code className="font-mono text-sm">message.received</code> with{' '}
+            <code className="font-mono text-sm">from</code>, <code className="font-mono text-sm">type</code> (text or voice),{' '}
+            <code className="font-mono text-sm">text</code> and <code className="font-mono text-sm">voice.media_id</code>.
+            Download the audio with <code className="font-mono text-sm">GET /integrations/media/&lt;media_id&gt;</code> using
+            your API key. The reply shows as delivered once your webhook answers 2xx.
+          </p>
         </Section>
       </article>
     </div>

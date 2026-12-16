@@ -4,6 +4,7 @@ import type { DisplayMessage } from '../../types/api'
 import { formatDateTime, formatDayLabel, formatTime, humanize, sameDay } from '../../utils/format'
 import { cx, Spinner } from '../ui'
 import { StatusTicks } from './StatusTicks'
+import { isVoiceMeta, VoicePlayer } from './voice'
 
 const GROUP_GAP_MS = 5 * 60_000
 
@@ -150,6 +151,7 @@ function Bubble({
   onDiscard: (clientId: string) => void
 }) {
   const notification = m.message_type === 'notification'
+  const voice = m.message_type === 'voice' && isVoiceMeta(m.metadata) ? m.metadata : null
   const category = typeof m.metadata.category === 'string' ? m.metadata.category : null
   const reference = typeof m.metadata.reference_id === 'string' ? m.metadata.reference_id : null
   const failed = m.status === 'failed'
@@ -170,11 +172,15 @@ function Bubble({
             {category && <span className="font-normal text-ink-2">· {humanize(category)}</span>}
           </p>
         )}
-        <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {m.content}
-          {/* reserves room so the timestamp never overlaps the last line */}
-          <span className={cx('inline-block', mine ? 'w-[78px]' : 'w-[54px]')} aria-hidden />
-        </p>
+        {voice && <VoicePlayer meta={voice} mine={mine} />}
+        {(!voice || m.content) && (
+          <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {m.content}
+            {/* reserves room so the timestamp never overlaps the last line */}
+            <span className={cx('inline-block', mine ? 'w-[78px]' : 'w-[54px]')} aria-hidden />
+          </p>
+        )}
+        {voice && !m.content && <div className="h-3" aria-hidden />}
         {reference && <p className="mt-1 font-mono text-xs text-ink-2">Ref {reference}</p>}
         <span className="absolute right-2 bottom-1 flex items-center gap-1 text-2xs text-ink-2 tabular-nums">
           <time dateTime={m.created_at} title={formatDateTime(m.created_at)}>

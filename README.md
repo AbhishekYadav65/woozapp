@@ -13,9 +13,10 @@ WoozApp is an independent project. It does not use or connect to WhatsApp, Meta,
 ## What it does
 
 - **Accounts**: register with name, mobile number (normalized to E.164, unique) and password; log in and out; sessions expire. Optional one-click demo accounts.
-- **Chats**: find people by exact number or by name (masked numbers), start chats, send text, see sent / delivered / read ticks, typing, online and last seen. Block and unblock.
+- **Chats**: find people by exact number or by name (masked numbers), start chats, send text and **voice notes** (tap to record in the browser, up to 3 minutes, stored in Postgres), see sent / delivered / read ticks, typing, online and last seen. Block and unblock.
 - **Realtime that survives drops**: every message is written to Postgres before anyone is told about it. Clients reconnect on their own, fetch anything they missed, and unsent messages retry without duplicates.
-- **Notification API**: `POST /api/v1/integrations/messages` with a `wz_live_…` API key delivers a notification to a registered number. Idempotency keys, bulk sends, status lookup, rate limits, signed webhooks.
+- **Notification API**: `POST /api/v1/integrations/messages` with a `wz_live_…` API key delivers a notification to a registered number; `…/messages/voice` sends a voice note. Idempotency keys, bulk sends, status lookup, rate limits, signed webhooks.
+- **Two-way apps**: an integration with *Users can reply* on lets people answer in its chat by text or voice; each reply reaches the application as a signed `message.received` webhook. SonaSaakshi uses this so karigars can ask questions by voice.
 - **Developer console** (admins): integrations, API keys (shown once, stored hashed, revocable), webhooks, API and message logs, live counts, built-in API docs.
 
 ## Run it locally
@@ -60,6 +61,18 @@ python scripts/demo_notification.py
 ```
 
 Rahul's browser shows a new **Examination Portal** chat marked *App*, with the notification. Full reference: [docs/API.md](docs/API.md), also inside the app under **Developer console → API docs**.
+
+### Connect SonaSaakshi (two-way, with voice notes)
+
+When running next to SonaSaakshi, use ports 8001 / 5174 for WoozApp (SonaSaakshi uses 8000 / 5173): run the API with `--port 8001`, the web app with `npm run dev -- --port 5174`, set `VITE_API_BASE_URL=http://localhost:8001/api/v1` and `VITE_SOCKET_URL=http://localhost:8001` in `frontend/.env.local`, and add `http://localhost:5174` to `CORS_ORIGINS`. Then, once:
+
+```bash
+cd backend
+python -m app.scripts.connect_app --name SonaSaakshi --description "Gold job-work record" --icon SS \
+  --webhook-url http://localhost:8000/webhooks/woozapp
+```
+
+It creates (or updates) the integration with replies on, a fresh API key and a webhook for every event, and prints `WOOZAPP_API_KEY=` and `WOOZAPP_WEBHOOK_SECRET=` for SonaSaakshi's `.env`. Running it again prints a new API key; the webhook secret is printed only when the webhook is first created (delete the webhook in the console to get a new one).
 
 ## Tests
 

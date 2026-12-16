@@ -121,7 +121,7 @@ export const examConversation: Conversation = {
   id: 'c-exam',
   conversation_type: 'integration',
   other_user: null,
-  integration: { id: 'i-exam', name: 'Examination Portal', description: 'Exam reminders', icon: 'EP' },
+  integration: { id: 'i-exam', name: 'Examination Portal', description: 'Exam reminders', icon: 'EP', accepts_replies: false },
   last_message: message({
     conversation_id: 'c-exam',
     sender_user_id: null,

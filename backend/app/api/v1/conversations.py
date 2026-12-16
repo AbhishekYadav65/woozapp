@@ -1,12 +1,13 @@
 import uuid
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Header, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app.api.deps import DB, CurrentUser
 from app.core.errors import not_found
 from app.core.ratelimit import limiter
 from app.schemas import ConversationCreateIn, ConversationOut, MessageOut, MessagePage, MessageSendIn
+from app.services import media as media_svc
 from app.services import messaging
 
 router = APIRouter(tags=["conversations"])
@@ -57,6 +58,43 @@ async def send_message(conversation_id: uuid.UUID, body: MessageSendIn, user: Cu
     limiter.check(f"send:{user.id}", 30, 10)
     msg = await messaging.send_user_message(db, user, conversation_id, body.content, body.client_id)
     return MessageOut.model_validate(msg)
+
+
+@router.post("/conversations/{conversation_id}/voice", response_model=MessageOut, status_code=201)
+async def send_voice(
+    conversation_id: uuid.UUID,
+    request: Request,
+    user: CurrentUser,
+    db: DB,
+    content_type: str | None = Header(default=None),
+    client_id: str | None = Query(default=None, max_length=100),
+    duration_ms: int | None = Query(default=None),
+    caption: str = Query(default="", max_length=1000),
+) -> MessageOut:
+    """Send a voice note: the raw audio is the request body, its Content-Type an audio type."""
+    limiter.check(f"send:{user.id}", 30, 10)
+    mime = media_svc.audio_mime(content_type)
+    duration = media_svc.check_duration(duration_ms)
+    data = await media_svc.read_audio_body(request)
+    msg = await messaging.send_user_message(
+        db, user, conversation_id, caption.strip(), client_id, audio=(data, mime, duration)
+    )
+    return MessageOut.model_validate(msg)
+
+
+@router.get("/media/{media_id}", response_class=Response, responses={200: {"content": {"audio/*": {}}}})
+async def get_media(media_id: uuid.UUID, user: CurrentUser, db: DB) -> Response:
+    """Audio of a voice note in one of the caller's conversations."""
+    m = await media_svc.for_user(db, media_id, user.id)
+    return audio_response(m)
+
+
+def audio_response(m) -> Response:
+    return Response(
+        m.data,
+        media_type=m.mime_type,
+        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.post("/conversations/{conversation_id}/read", response_model=CountOut)

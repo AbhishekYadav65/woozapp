@@ -1,13 +1,15 @@
+import hashlib
 import secrets
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Query, Response
+from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, AdminUser, ApiClientDep
+from app.api.v1.conversations import audio_response
 from app.core.errors import AppError, not_found
 from app.core.security import api_key_display_prefix, generate_api_key, hash_api_key
 from app.models import ApiKey, Integration, Webhook, WebhookDelivery
@@ -27,6 +29,7 @@ from app.schemas import (
     WebhookOut,
 )
 from app.services import integrations as svc
+from app.services import media as media_svc
 from app.services.messaging import broadcast_new_message
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
@@ -67,6 +70,44 @@ async def send_bulk(body: BulkNotificationIn, client: ApiClientDep, db: DB, idem
     return await _respond(*result)
 
 
+@router.post("/messages/voice", status_code=201, summary="Send a voice note to one WoozApp user")
+async def send_voice(
+    request: Request,
+    client: ApiClientDep,
+    db: DB,
+    to: str = Query(max_length=32),
+    caption: str = Query(default="", max_length=1000),
+    duration_ms: int | None = Query(default=None),
+    content_type: str | None = Header(default=None),
+    idempotency_key: IdempotencyKey = None,
+):
+    """The raw audio is the request body; Content-Type names its format (e.g. audio/mpeg)."""
+    mime = media_svc.audio_mime(content_type)
+    duration = media_svc.check_duration(duration_ms)
+    data = await media_svc.read_audio_body(request)
+    fingerprint = {
+        "endpoint": "messages/voice",
+        "to": to,
+        "caption": caption,
+        "mime": mime,
+        "audio_sha256": hashlib.sha256(data).hexdigest(),
+    }
+    result = await svc.run_idempotent(
+        db,
+        client.integration.id,
+        idempotency_key,
+        fingerprint,
+        lambda: svc.send_voice_one(db, client.integration, to, data, mime, duration, caption.strip()),
+    )
+    return await _respond(*result)
+
+
+@router.get("/media/{media_id}", response_class=Response, summary="Download the audio of a voice note")
+async def get_media(media_id: uuid.UUID, client: ApiClientDep, db: DB) -> Response:
+    """Audio from this integration's own chats (voice notes users sent it, or it sent)."""
+    return audio_response(await media_svc.for_integration(db, media_id, client.integration.id))
+
+
 @router.get("/messages/{message_id}", summary="Get the delivery status of a message sent by this integration")
 async def message_status(message_id: uuid.UUID, client: ApiClientDep, db: DB):
     return {"success": True, "data": await svc.message_status(db, client.integration, message_id)}
@@ -85,7 +126,9 @@ async def _get_integration(db, integration_id: uuid.UUID) -> Integration:
 @router.post("", response_model=IntegrationDetailOut, status_code=201)
 async def create_integration(body: IntegrationCreateIn, _: AdminUser, db: DB) -> IntegrationDetailOut:
     icon = body.icon.strip() or body.name[0].upper()
-    integration = Integration(name=body.name, description=body.description.strip(), icon=icon)
+    integration = Integration(
+        name=body.name, description=body.description.strip(), icon=icon, accepts_replies=body.accepts_replies
+    )
     db.add(integration)
     try:
         await db.commit()

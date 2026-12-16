@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     BULK_MAX_RECIPIENTS: int = 100
     MESSAGE_MAX_LENGTH: int = 4096
 
+    # Voice notes: audio is stored in Postgres, so keep clips small.
+    VOICE_MAX_BYTES: int = 2_000_000
+    VOICE_MAX_SECONDS: int = 180
+
     WEBHOOK_TIMEOUT_SECONDS: float = 5.0
     WEBHOOK_MAX_ATTEMPTS: int = 6
 

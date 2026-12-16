@@ -22,7 +22,7 @@ export function ChatRoute() {
 function ChatView({ conversationId }: { conversationId: string }) {
   const { user } = useAuth()
   const me = user!.id
-  const { outbox, send, retry, discard, setTyping, markRead, setActiveConversation } = useRealtime()
+  const { outbox, send, sendVoice, retry, discard, setTyping, markRead, setActiveConversation } = useRealtime()
   const conversation = useConversation(conversationId)
   const messages = useMessages(conversationId)
 
@@ -92,7 +92,17 @@ function ChatView({ conversationId }: { conversationId: string }) {
           onDiscard={discard}
         />
       )}
-      {c && <Footer conversation={c} onSend={(text) => c.other_user && send(c.id, c.other_user.id, text)} onTyping={(t) => setTyping(c.id, t)} />}
+      {c && (
+        <Footer
+          conversation={c}
+          onSend={(text) => {
+            if (c.other_user) send(c.id, c.other_user.id, text)
+            else if (c.integration?.accepts_replies) send(c.id, null, text)
+          }}
+          onSendVoice={(audio, durationMs) => sendVoice(c.id, audio, durationMs)}
+          onTyping={(t) => setTyping(c.id, t)}
+        />
+      )}
     </div>
   )
 }
@@ -104,7 +114,7 @@ function ChatHeader({ conversation: c }: { conversation: Conversation }) {
   let subtitle: string
   let live = false
   if (c.integration) {
-    subtitle = 'Application notifications'
+    subtitle = c.integration.accepts_replies ? 'Application · replies go to the app' : 'Application notifications'
   } else if (other) {
     const presence = isTyping(c.id)
       ? 'typing…'
@@ -211,10 +221,12 @@ function ContactMenu({ conversation: c }: { conversation: Conversation }) {
 function Footer({
   conversation: c,
   onSend,
+  onSendVoice,
   onTyping,
 }: {
   conversation: Conversation
   onSend: (text: string) => void
+  onSendVoice: (audio: Blob, durationMs: number) => Promise<void>
   onTyping: (typing: boolean) => void
 }) {
   const qc = useQueryClient()
@@ -226,6 +238,10 @@ function Footer({
     },
   })
 
+  if (c.integration?.accepts_replies) {
+    // Two-way application chat: no typing indicator (nobody is watching it type).
+    return <Composer conversationId={c.id} onSend={onSend} onSendVoice={onSendVoice} />
+  }
   if (c.integration) {
     return (
       <div className="flex shrink-0 items-center justify-center gap-2 border-t border-line bg-panel px-4 py-4 text-center text-sm text-ink-2">
@@ -246,5 +262,5 @@ function Footer({
       </div>
     )
   }
-  return <Composer conversationId={c.id} onSend={onSend} onTyping={onTyping} />
+  return <Composer conversationId={c.id} onSend={onSend} onSendVoice={onSendVoice} onTyping={onTyping} />
 }

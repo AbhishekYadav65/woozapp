@@ -119,3 +119,51 @@
   background-image: radial-gradient(rgb(16 24 22 / 0.045) 1px, transparent 1px);
   background-size: 18px 18px;
 }
+
+/* Voice-message seek bar: a thin track filled up to --progress, with a round thumb. */
+.voice-seek {
+  appearance: none;
+  height: 16px;
+  background: transparent;
+}
+.voice-seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--color-brand-600) var(--progress, 0%),
+    var(--color-line-strong) var(--progress, 0%)
+  );
+}
+.voice-seek::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-line-strong);
+}
+.voice-seek::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-brand-600);
+}
+.voice-seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--color-brand-600);
+}
+.voice-seek::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-brand-600);
+}
+.voice-seek:disabled::-webkit-slider-thumb {
+  background: var(--color-line-strong);
+}
+.voice-seek:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}

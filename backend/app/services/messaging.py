@@ -15,6 +15,7 @@ from app.core.phone import mask_phone
 from app.models import Block, Conversation, ConversationParticipant, Integration, Message, User
 from app.schemas import ContactOut, ConversationOut, IntegrationBrief, MessageOut, MessagePage
 from app.services import webhooks
+from app.services.media import new_media, voice_meta
 from app.socket.server import emit_to_user, presence
 
 CP = ConversationParticipant
@@ -113,12 +114,13 @@ async def require_participant(db: AsyncSession, conversation_id: uuid.UUID, user
     return conv
 
 
-async def send_user_message(
-    db: AsyncSession, sender: User, conversation_id: uuid.UUID, content: str, client_id: str | None
-) -> Message:
-    conv = await require_participant(db, conversation_id, sender.id)
-    if conv.conversation_type != "direct":
-        raise forbidden("This is an application notification channel; replies are not supported", "read_only")
+async def _reply_target(db: AsyncSession, sender: User, conv: Conversation) -> tuple[User | None, Integration | None]:
+    """Who a user's message in `conv` goes to: the other person, or the application (two-way chats only)."""
+    if conv.conversation_type == "integration":
+        integration = await db.get(Integration, conv.integration_id)
+        if integration is None or not integration.is_active or not integration.accepts_replies:
+            raise forbidden("This is an application notification channel; replies are not supported", "read_only")
+        return None, integration
     recipient = await db.scalar(
         select(User).join(CP, CP.user_id == User.id).where(CP.conversation_id == conv.id, User.id != sender.id)
     )
@@ -126,19 +128,58 @@ async def send_user_message(
         raise forbidden("This user is no longer available", "recipient_unavailable")
     if await is_blocked_between(db, sender.id, recipient.id):
         raise forbidden("You can't message this user", "blocked")
+    return recipient, None
+
+
+def received_event(integration: Integration, msg: Message, sender: User) -> webhooks.Event:
+    """`message.received`: a user wrote in an application's chat. Audio is fetched with the API key."""
+    voice = msg.meta if msg.message_type == "voice" else None
+    data = {
+        "message_id": str(msg.id),
+        "conversation_id": str(msg.conversation_id),
+        "from": sender.phone_number,
+        "from_name": sender.name,
+        "type": msg.message_type,
+        "text": msg.content if msg.message_type == "text" else None,
+        "caption": msg.content or None if voice else None,
+        "voice": voice,
+        "created_at": msg.created_at.isoformat(),
+    }
+    return (integration.id, "message.received", str(msg.id), data)
+
+
+async def send_user_message(
+    db: AsyncSession,
+    sender: User,
+    conversation_id: uuid.UUID,
+    content: str,
+    client_id: str | None,
+    *,
+    audio: tuple[bytes, str, int | None] | None = None,
+) -> Message:
+    """Text, or a voice note when `audio` = (bytes, mime type, duration ms) is given (content is then a caption)."""
+    conv = await require_participant(db, conversation_id, sender.id)
+    recipient, integration = await _reply_target(db, sender, conv)
 
     if client_id:
         existing = await _find_by_client_id(db, sender.id, client_id)
         if existing:
             return existing  # a retried send: return the stored message, don't duplicate it
 
+    meta: dict = {}
+    if audio is not None:
+        data, mime, duration_ms = audio
+        media = new_media(conv.id, data, mime, duration_ms, user_id=sender.id)
+        db.add(media)
+        meta = voice_meta(media)
     msg = Message(
         conversation_id=conv.id,
         sender_user_id=sender.id,
-        recipient_user_id=recipient.id,
-        message_type="text",
+        recipient_user_id=recipient.id if recipient else None,
+        recipient_integration_id=integration.id if integration else None,
+        message_type="voice" if audio is not None else "text",
         content=content,
-        meta={},
+        meta=meta,
         status="sent",
         idempotency_key=client_id,
     )
@@ -152,6 +193,8 @@ async def send_user_message(
             return existing
         raise
     conv.last_message_at = msg.created_at
+    if integration is not None:
+        await webhooks.enqueue(db, [received_event(integration, msg, sender)])
     await db.commit()
     await broadcast_new_message(msg)
     return msg
@@ -165,7 +208,8 @@ async def _find_by_client_id(db: AsyncSession, sender_id: uuid.UUID, client_id: 
 
 async def broadcast_new_message(msg: Message) -> None:
     data = message_out(msg)
-    await emit_to_user("message:new", data, msg.recipient_user_id)
+    if msg.recipient_user_id:
+        await emit_to_user("message:new", data, msg.recipient_user_id)
     if msg.sender_user_id:  # the sender's other tabs; the sending tab de-duplicates by id / client_id
         await emit_to_user("message:new", data, msg.sender_user_id)
 
@@ -354,6 +398,8 @@ async def list_conversations(
             item.other_user = contact_out(other, phone_visible=True, blocked_by_me=other.id in blocked)
         elif conv.integration_id in integrations:
             i = integrations[conv.integration_id]
-            item.integration = IntegrationBrief(id=i.id, name=i.name, description=i.description, icon=i.icon)
+            item.integration = IntegrationBrief(
+                id=i.id, name=i.name, description=i.description, icon=i.icon, accepts_replies=i.accepts_replies
+            )
         out.append(item)
     return out

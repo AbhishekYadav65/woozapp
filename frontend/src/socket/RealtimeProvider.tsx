@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { io, type Socket } from 'socket.io-client'
-import { api, ApiError } from '../api/client'
+import { api, ApiError, apiUpload } from '../api/client'
 import { SOCKET_URL } from '../config'
 import { useAuth } from '../context/AuthContext'
 import type { Message, MessagePage, OutgoingMessage } from '../types/api'
@@ -25,7 +25,10 @@ interface RealtimeValue {
   lastSeen: (userId: string, fromServer: string | null) => string | null
   isTyping: (conversationId: string) => boolean
   outbox: OutgoingMessage[]
-  send: (conversationId: string, recipientId: string, content: string) => void
+  /** recipientId is null in a two-way application chat */
+  send: (conversationId: string, recipientId: string | null, content: string) => void
+  /** Upload a recorded voice note; resolves when the server has stored it, rejects with an ApiError. */
+  sendVoice: (conversationId: string, audio: Blob, durationMs: number) => Promise<void>
   retry: (clientId: string) => void
   discard: (clientId: string) => void
   setTyping: (conversationId: string, typing: boolean) => void
@@ -204,7 +207,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   }, [typing])
 
   const send = useCallback(
-    (conversationId: string, recipientId: string, content: string) => {
+    (conversationId: string, recipientId: string | null, content: string) => {
       const me = meRef.current
       if (!me) return
       const clientId = crypto.randomUUID()
@@ -227,6 +230,19 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       void deliver(msg)
     },
     [deliver],
+  )
+
+  const sendVoice = useCallback(
+    async (conversationId: string, audio: Blob, durationMs: number) => {
+      const msg = await apiUpload<Message>(
+        `/conversations/${conversationId}/voice`,
+        audio,
+        audio.type || 'audio/webm',
+        { client_id: crypto.randomUUID(), duration_ms: Math.round(durationMs) },
+      )
+      handleIncoming(msg) // the socket echo is de-duplicated by id
+    },
+    [handleIncoming],
   )
 
   const retry = useCallback(
@@ -273,13 +289,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       isTyping: (conversationId) => status === 'connected' && (typing[conversationId] ?? 0) > Date.now(),
       outbox,
       send,
+      sendVoice,
       retry,
       discard,
       setTyping,
       markRead,
       setActiveConversation,
     }),
-    [status, presence, typing, outbox, send, retry, discard, setTyping, markRead, setActiveConversation],
+    [status, presence, typing, outbox, send, sendVoice, retry, discard, setTyping, markRead, setActiveConversation],
   )
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>

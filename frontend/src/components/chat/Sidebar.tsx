@@ -1,4 +1,4 @@
-import { MessageCirclePlus, MessageSquarePlus, RefreshCw, Search, Settings, WifiOff, X } from 'lucide-react'
+import { MessageCirclePlus, MessageSquarePlus, Mic, RefreshCw, Search, Settings, WifiOff, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink } from 'react-router'
 import { errorMessage } from '../../api/client'
@@ -248,8 +248,15 @@ function ConversationRow({ conversation: c, me }: { conversation: Conversation; 
           ) : (
             <>
               {mine && last && <StatusTicks status={last.status} />}
+              {last?.message_type === 'voice' && <Mic className="size-4 shrink-0 text-ink-2" aria-hidden />}
               <span className="truncate text-base text-ink-2">
-                {last ? last.content : c.other_user ? formatPhone(c.other_user.phone_number) : ''}
+                {last
+                  ? last.message_type === 'voice'
+                    ? last.content || 'Voice message'
+                    : last.content
+                  : c.other_user
+                    ? formatPhone(c.other_user.phone_number)
+                    : ''}
               </span>
             </>
           )}

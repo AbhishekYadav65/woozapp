@@ -67,7 +67,7 @@ Details of what was verified for each phase are in the "Status" section at the e
 - Per-IP rate limits (register, login) rely on `X-Forwarded-For` via Uvicorn's `--forwarded-allow-ips='*'`, which a client can spoof; the per-phone login limit and per-key API limit don't depend on it.
 - No refresh tokens: sessions last `ACCESS_TOKEN_EXPIRE_MINUTES` (60), then the user logs in again.
 - Logs and idempotency records have no automatic retention (SQL in [DATABASE.md](DATABASE.md)).
-- Text messages only (no media, groups, editing or deleting).
+- Text messages and voice notes only (no images, files, groups, editing or deleting). Voice notes were added on 2026-12-16.
 - The main JS chunk is ~520 kB (163 kB gzipped); Vite prints a size warning. The developer console is already split out.
 
 ### Blockers (need the project owner)

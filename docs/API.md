@@ -39,7 +39,49 @@ Optional header `Idempotency-Key` (≤ 255 chars). Response **201**:
 }
 ```
 
-The message is stored, then pushed live to every open session of the recipient. It appears in a chat named after the integration, marked as an app notification; recipients cannot reply.
+The message is stored, then pushed live to every open session of the recipient. It appears in a chat named after the integration, marked as an app notification. Recipients can reply only if the integration has `accepts_replies` on (see [Two-way apps](#two-way-apps)).
+
+### `POST /integrations/messages/voice`
+
+Sends a voice note. The request body **is** the audio (not JSON, not multipart), with its `Content-Type`: `audio/webm`, `audio/ogg`, `audio/mp4`, `audio/x-m4a`, `audio/aac`, `audio/mpeg` or `audio/wav` (codec parameters such as `; codecs=opus` are kept). Query parameters:
+
+| Parameter | |
+|---|---|
+| `to` | Recipient's registered number, as for text. |
+| `duration_ms` | Optional, shown on the player. At most `VOICE_MAX_SECONDS` (180) seconds. |
+| `caption` | Optional text shown under the player, ≤ 4096 characters. |
+
+At most `VOICE_MAX_BYTES` (2 MB). Accepts `Idempotency-Key` (the fingerprint includes a hash of the audio). Response **201** is the same as for text plus `data.media_id`. Extra errors: 400 `empty_audio`, 413 `audio_too_large`, 415 `unsupported_media_type`, 422 `audio_too_long`.
+
+```bash
+curl -X POST "$WOOZAPP_API_URL/integrations/messages/voice?to=%2B919876543211&duration_ms=4200" \
+  -H "Authorization: Bearer $WOOZAPP_API_KEY" -H "Content-Type: audio/ogg" --data-binary @reply.ogg
+```
+
+### `GET /integrations/media/{media_id}`
+
+The audio of a voice note in one of this integration's chats (sent by it, or recorded by a user replying to it), with its original `Content-Type`. Other media return 404 `media_not_found`.
+
+### Two-way apps
+
+An integration created with `"accepts_replies": true` (or switched on later with `PATCH /integrations/{id}`) shows a message box in its chat. What a user types or records there is stored like any message and sent to the integration's webhooks as `message.received`:
+
+```json
+{
+  "id": "evt_…", "type": "message.received", "created_at": "2026-12-16T04:31:00+00:00",
+  "data": {
+    "message_id": "…", "conversation_id": "…",
+    "from": "+919876543211", "from_name": "Rahul",
+    "type": "voice",                       // or "text"
+    "text": null,                          // the text, for type "text"
+    "caption": null,
+    "voice": { "media_id": "…", "mime_type": "audio/webm;codecs=opus", "size_bytes": 18234, "duration_ms": 4200 },
+    "created_at": "2026-12-16T04:31:00.123456+00:00"
+  }
+}
+```
+
+Download the audio with `GET /integrations/media/{voice.media_id}`. The user's message turns *delivered* when a webhook answers 2xx. Users cannot reply to an inactive integration, or one with `accepts_replies` off (403 `read_only`).
 
 ### `POST /integrations/messages/bulk`
 
@@ -60,7 +102,7 @@ Same key + same body → the original response again, with header `Idempotent-Re
 | 400 | `invalid_payload` (not JSON), `invalid_idempotency_key` |
 | 401 | `missing_api_key`, `invalid_api_key` |
 | 403 | `api_key_revoked`, `integration_inactive` |
-| 404 | `recipient_not_found`, `message_not_found` |
+| 404 | `recipient_not_found`, `message_not_found`, `media_not_found` |
 | 409 | `idempotency_conflict` |
 | 422 | `validation_error`, `invalid_phone` |
 | 429 | `rate_limited` (`INTEGRATION_RATE_LIMIT_PER_MINUTE` per key, default 120) |
@@ -68,7 +110,7 @@ Same key + same body → the original response again, with header `Idempotent-Re
 
 ### Webhooks
 
-Optional, configured per integration. Events: `message.sent`, `message.delivered`, `message.read`, `message.failed` (a bulk item that was rejected). Each POST has:
+Optional, configured per integration. Events: `message.sent`, `message.delivered`, `message.read`, `message.failed` (a bulk item that was rejected), `message.received` (a user replied in a two-way app). Each POST has:
 
 - `X-WoozApp-Event`: the event type
 - `X-WoozApp-Event-Id`: unique per event; deliveries are at-least-once, so de-duplicate on it
@@ -108,7 +150,9 @@ Authenticate with the JWT from login: `Authorization: Bearer <access_token>`.
 | POST | `/conversations` | `{user_id}` → the direct chat with that user (created once, reused after). |
 | GET | `/conversations/{id}` | One chat. 404 if you're not in it. |
 | GET | `/conversations/{id}/messages?before=&limit=` | Newest page first; `next_cursor` pages back. limit ≤ 100. |
-| POST | `/conversations/{id}/messages` | `{content, client_id?}`. HTTP fallback for sending; same rules as the socket. 403 `read_only` for app chats, `blocked`. |
+| POST | `/conversations/{id}/messages` | `{content, client_id?}`. HTTP fallback for sending; same rules as the socket. 403 `read_only` for app chats that don't accept replies, `blocked`. |
+| POST | `/conversations/{id}/voice?client_id=&duration_ms=&caption=` | Body = the recorded audio (same types and limits as the integration endpoint). Returns the message (`message_type: "voice"`, `metadata` = `{media_id, mime_type, size_bytes, duration_ms}`). |
+| GET | `/media/{media_id}` | Audio of a voice note in one of your chats. |
 | POST | `/conversations/{id}/read` | Marks everything addressed to you there as read. 204. |
 | GET | `/messages/pending?after=&limit=` | Messages to you still `sent` (missed while offline). |
 | POST | `/messages/delivered` | `{message_ids}` → acknowledge delivery. |
@@ -117,8 +161,8 @@ Authenticate with the JWT from login: `Authorization: Bearer <access_token>`.
 
 | Method | Path | |
 |---|---|---|
-| GET / POST | `/integrations` | List (with key counts, messages sent, last use) / create `{name, description?, icon?}`. 409 `name_taken`. |
-| GET / PATCH | `/integrations/{id}` | Detail with keys and request counts / update, including `is_active`. |
+| GET / POST | `/integrations` | List (with key counts, messages sent, last use) / create `{name, description?, icon?, accepts_replies?}`. 409 `name_taken`. |
+| GET / PATCH | `/integrations/{id}` | Detail with keys and request counts / update, including `is_active` and `accepts_replies`. |
 | POST | `/integrations/{id}/api-keys` | `{name}` → key metadata plus `key` (plaintext, shown once). |
 | DELETE | `/integrations/{id}/api-keys/{key_id}` | Revoke. |
 | GET / POST | `/integrations/{id}/webhooks` | List / create `{endpoint_url, events}` → includes `secret` once. |

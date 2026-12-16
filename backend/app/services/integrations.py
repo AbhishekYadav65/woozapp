@@ -13,6 +13,7 @@ from app.core.phone import normalize_phone
 from app.models import ApiKey, ApiRequestLog, Conversation, IdempotencyRecord, Integration, Message, User
 from app.schemas import ApiKeyOut, BulkItemIn, IntegrationDetailOut, IntegrationOut, NotificationIn
 from app.services import messaging, webhooks
+from app.services.media import new_media, voice_meta
 
 Produced = tuple[int, dict[str, Any], list[Message]]
 
@@ -21,14 +22,23 @@ Produced = tuple[int, dict[str, Any], list[Message]]
 
 
 async def _create_notification(
-    db: AsyncSession, integration: Integration, user: User, content: str, metadata: dict
+    db: AsyncSession,
+    integration: Integration,
+    user: User,
+    content: str,
+    metadata: dict,
+    audio: tuple[bytes, str, int | None] | None = None,
 ) -> Message:
     conv_id = await messaging.get_or_create_integration_conversation(db, integration.id, user.id)
+    if audio is not None:
+        media = new_media(conv_id, *audio, integration_id=integration.id)
+        db.add(media)
+        metadata = {**metadata, **voice_meta(media)}
     msg = Message(
         conversation_id=conv_id,
         sender_integration_id=integration.id,
         recipient_user_id=user.id,
-        message_type="notification",
+        message_type="voice" if audio is not None else "notification",
         content=content,
         meta=metadata,
         status="sent",
@@ -65,14 +75,39 @@ async def _active_users_by_phone(db: AsyncSession, phones: list[str]) -> dict[st
     return {u.phone_number: u for u in users}
 
 
-async def send_one(db: AsyncSession, integration: Integration, body: NotificationIn) -> Produced:
+async def _recipient(db: AsyncSession, to: str) -> tuple[str, User]:
     try:
-        phone = normalize_phone(body.to)
+        phone = normalize_phone(to)
     except ValueError:
         raise AppError(422, "invalid_phone", "`to` is not a valid phone number") from None
     user = (await _active_users_by_phone(db, [phone])).get(phone)
     if user is None:
         raise AppError(404, "recipient_not_found", "No WoozApp account is registered with this phone number")
+    return phone, user
+
+
+async def send_voice_one(
+    db: AsyncSession,
+    integration: Integration,
+    to: str,
+    data: bytes,
+    mime: str,
+    duration_ms: int | None,
+    caption: str,
+) -> Produced:
+    phone, user = await _recipient(db, to)
+    msg = await _create_notification(db, integration, user, caption, {}, audio=(data, mime, duration_ms))
+    await webhooks.enqueue(db, [_sent_event(integration, msg, phone)])
+    response = {
+        "success": True,
+        "message": "Voice note accepted successfully",
+        "data": {**_accepted(msg, integration, phone), "media_id": msg.meta["media_id"]},
+    }
+    return 201, response, [msg]
+
+
+async def send_one(db: AsyncSession, integration: Integration, body: NotificationIn) -> Produced:
+    phone, user = await _recipient(db, body.to)
     msg = await _create_notification(db, integration, user, body.message, body.metadata or {})
     await webhooks.enqueue(db, [_sent_event(integration, msg, phone)])
     response = {

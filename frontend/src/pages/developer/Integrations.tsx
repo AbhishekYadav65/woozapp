@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, KeyRound, Plus, Power, TriangleAlert, Webhook as WebhookIcon } from 'lucide-react'
+import { ArrowLeft, KeyRound, MessagesSquare, Plus, Power, TriangleAlert, Webhook as WebhookIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -15,10 +15,11 @@ const integrationSchema = z.object({
   name: z.string().trim().min(2, 'Enter at least 2 characters').max(80, 'Keep it under 80 characters'),
   description: z.string().trim().max(500, 'Keep it under 500 characters'),
   icon: z.string().trim().max(2, 'One or two characters, e.g. EP'),
+  accepts_replies: z.boolean(),
 })
 type IntegrationValues = z.infer<typeof integrationSchema>
 
-const EVENTS = ['message.sent', 'message.delivered', 'message.read', 'message.failed'] as const
+const EVENTS = ['message.sent', 'message.delivered', 'message.read', 'message.failed', 'message.received'] as const
 
 export function IntegrationsPage() {
   const integrations = useQuery({ queryKey: ['admin', 'integrations'], queryFn: () => api<Integration[]>('/integrations') })
@@ -88,7 +89,7 @@ function CreateIntegration({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate()
   const { register, handleSubmit, formState: { errors } } = useForm<IntegrationValues>({
     resolver: zodResolver(integrationSchema),
-    defaultValues: { name: '', description: '', icon: '' },
+    defaultValues: { name: '', description: '', icon: '', accepts_replies: false },
   })
   const create = useMutation({
     mutationFn: (values: IntegrationValues) => api<IntegrationDetail>('/integrations', { method: 'POST', body: values }),
@@ -113,6 +114,15 @@ function CreateIntegration({ onDone }: { onDone: () => void }) {
           {...register('description')}
         />
         <Field label="Initials" placeholder="EP" maxLength={2} error={errors.icon?.message} {...register('icon')} />
+        <label className="flex items-start gap-2.5 text-base sm:col-span-3">
+          <input type="checkbox" className="mt-1 size-4 accent-brand-600" {...register('accepts_replies')} />
+          <span>
+            Users can reply
+            <span className="block text-sm text-ink-2">
+              Replies (text and voice notes) reach the application through the <code>message.received</code> webhook.
+            </span>
+          </span>
+        </label>
         <div className="flex gap-2 sm:col-span-3">
           <Button type="submit" loading={create.isPending}>
             Create integration
@@ -134,8 +144,8 @@ export function IntegrationDetailPage() {
     queryFn: () => api<IntegrationDetail>(`/integrations/${integrationId}`),
   })
   const toggle = useMutation({
-    mutationFn: (is_active: boolean) =>
-      api<IntegrationDetail>(`/integrations/${integrationId}`, { method: 'PATCH', body: { is_active } }),
+    mutationFn: (body: { is_active?: boolean; accepts_replies?: boolean }) =>
+      api<IntegrationDetail>(`/integrations/${integrationId}`, { method: 'PATCH', body }),
     onSuccess: (updated) => {
       qc.setQueryData(['admin', 'integration', integrationId], updated)
       qc.invalidateQueries({ queryKey: ['admin', 'integrations'] })
@@ -166,6 +176,7 @@ export function IntegrationDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold tracking-[-0.01em]">{i.name}</h1>
             {i.is_active ? <Pill tone="green">Active</Pill> : <Pill tone="grey">Inactive</Pill>}
+            {i.accepts_replies ? <Pill tone="green">Two-way</Pill> : <Pill tone="grey">Notifications only</Pill>}
           </div>
           {i.description && <p className="mt-1 text-ink-2">{i.description}</p>}
           <p className="mt-2 text-sm text-ink-2 tabular-nums">
@@ -175,11 +186,20 @@ export function IntegrationDetailPage() {
           </p>
         </div>
         <Button
+          variant="secondary"
+          size="sm"
+          loading={toggle.isPending && toggle.variables?.accepts_replies !== undefined}
+          icon={<MessagesSquare className="size-4" aria-hidden />}
+          onClick={() => toggle.mutate({ accepts_replies: !i.accepts_replies })}
+        >
+          {i.accepts_replies ? 'Turn off replies' : 'Allow replies'}
+        </Button>
+        <Button
           variant={i.is_active ? 'danger' : 'secondary'}
           size="sm"
-          loading={toggle.isPending}
+          loading={toggle.isPending && toggle.variables?.is_active !== undefined}
           icon={<Power className="size-4" aria-hidden />}
-          onClick={() => toggle.mutate(!i.is_active)}
+          onClick={() => toggle.mutate({ is_active: !i.is_active })}
         >
           {i.is_active ? 'Deactivate' : 'Activate'}
         </Button>

@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     String,
     Text,
@@ -74,6 +75,8 @@ class Integration(Base):
     description: Mapped[str] = mapped_column(String(500), server_default="")
     icon: Mapped[str] = mapped_column(String(8), server_default="")
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # Two-way application chat: users may write back, and their messages reach the app by webhook.
+    accepts_replies: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
@@ -112,8 +115,9 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         CheckConstraint("num_nonnulls(sender_user_id, sender_integration_id) = 1", name="exactly_one_sender"),
+        CheckConstraint("num_nonnulls(recipient_user_id, recipient_integration_id) = 1", name="exactly_one_recipient"),
         CheckConstraint("status IN ('sent', 'delivered', 'read')", name="status"),
-        CheckConstraint("message_type IN ('text', 'notification')", name="message_type"),
+        CheckConstraint("message_type IN ('text', 'notification', 'voice')", name="message_type"),
         Index("ix_messages_conversation_created", "conversation_id", "created_at", "id"),
         Index(
             "ix_messages_recipient_unread",
@@ -135,7 +139,9 @@ class Message(Base):
     conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
     sender_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     sender_integration_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("integrations.id"))
-    recipient_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    # A user's message in a two-way application chat is addressed to the integration instead.
+    recipient_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    recipient_integration_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("integrations.id"))
     message_type: Mapped[str] = mapped_column(String(16), server_default="text")
     content: Mapped[str] = mapped_column(Text)
     meta: Mapped[dict[str, Any]] = mapped_column("metadata", server_default=text("'{}'::jsonb"))
@@ -145,6 +151,25 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
     delivered_at: Mapped[datetime | None]
     read_at: Mapped[datetime | None]
+
+
+class Media(Base):
+    """Audio of a voice note. Small clips (size-capped at upload), so they live in Postgres."""
+
+    __tablename__ = "media"
+    __table_args__ = (
+        CheckConstraint("num_nonnulls(uploader_user_id, uploader_integration_id) = 1", name="exactly_one_uploader"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    uploader_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    uploader_integration_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("integrations.id", ondelete="CASCADE"))
+    mime_type: Mapped[str] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    created_at: Mapped[datetime] = _created()
 
 
 class ApiKey(Base):

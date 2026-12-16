@@ -30,8 +30,11 @@ export interface Message {
   conversation_id: string
   sender_user_id: string | null
   sender_integration_id: string | null
-  recipient_user_id: string
-  message_type: 'text' | 'notification'
+  /** null when a user writes to an application (two-way app chats) */
+  recipient_user_id: string | null
+  recipient_integration_id?: string | null
+  message_type: 'text' | 'notification' | 'voice'
+  /** text, or the caption of a voice note (may be empty) */
   content: string
   metadata: Record<string, unknown>
   status: MessageStatus
@@ -54,6 +57,16 @@ export interface IntegrationBrief {
   name: string
   description: string
   icon: string
+  /** users may write back in this application's chat */
+  accepts_replies: boolean
+}
+
+/** `metadata` of a voice message */
+export interface VoiceMeta {
+  media_id: string
+  mime_type: string
+  size_bytes: number
+  duration_ms: number | null
 }
 
 export interface Conversation {
@@ -100,6 +113,7 @@ export interface Integration {
   description: string
   icon: string
   is_active: boolean
+  accepts_replies: boolean
   created_at: string
   updated_at: string
   active_key_count: number

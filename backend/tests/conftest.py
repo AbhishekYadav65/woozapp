@@ -34,7 +34,7 @@ if not urlsplit(DB_URL).path.rstrip("/").endswith("_test"):
     raise RuntimeError(f"Refusing to run destructive tests against a non-test database: {urlsplit(DB_URL).path}")
 
 TABLES = (
-    "webhook_deliveries, webhooks, idempotency_records, api_request_logs, blocks, api_keys, messages, "
+    "webhook_deliveries, webhooks, idempotency_records, api_request_logs, blocks, api_keys, media, messages, "
     "conversation_participants, conversations, integrations, users"
 )
 PASSWORD = "correct-horse-battery"

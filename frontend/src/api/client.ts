@@ -27,31 +27,51 @@ export function setUnauthorizedHandler(handler: ((code: string) => void) | null)
 
 type Query = Record<string, string | number | undefined | null>
 
-export async function api<T>(
+async function request(
   path: string,
-  options: { method?: string; body?: unknown; query?: Query; signal?: AbortSignal } = {},
-): Promise<T> {
+  options: { method?: string; query?: Query; signal?: AbortSignal; body?: BodyInit; contentType?: string },
+): Promise<Response> {
   const url = new URL(API_BASE_URL + path)
   for (const [key, value] of Object.entries(options.query ?? {})) {
     if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value))
   }
   const headers: Record<string, string> = {}
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (options.contentType) headers['Content-Type'] = options.contentType
   if (authToken) headers.Authorization = `Bearer ${authToken}`
-
-  let response: Response
   try {
-    response = await fetch(url, {
-      method: options.method ?? 'GET',
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      signal: options.signal,
-    })
+    return await fetch(url, { method: options.method ?? 'GET', headers, body: options.body, signal: options.signal })
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error
     throw new ApiError(0, 'network_error', 'Can’t reach WoozApp right now. Check your connection and try again.')
   }
+}
 
+export async function api<T>(
+  path: string,
+  options: { method?: string; body?: unknown; query?: Query; signal?: AbortSignal } = {},
+): Promise<T> {
+  const hasBody = options.body !== undefined
+  const response = await request(path, {
+    ...options,
+    body: hasBody ? JSON.stringify(options.body) : undefined,
+    contentType: hasBody ? 'application/json' : undefined,
+  })
+  return parse<T>(response)
+}
+
+/** POST raw bytes (a voice note) with their own Content-Type. */
+export async function apiUpload<T>(path: string, body: Blob, contentType: string, query?: Query): Promise<T> {
+  return parse<T>(await request(path, { method: 'POST', body, contentType, query }))
+}
+
+/** GET a binary resource (voice-note audio) as a Blob, with the session's token. */
+export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await request(path, { signal })
+  if (!response.ok) return parse<never>(response)
+  return response.blob()
+}
+
+async function parse<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T
   const data = await response.json().catch(() => null)
   if (!response.ok) {
