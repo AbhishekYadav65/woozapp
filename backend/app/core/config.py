@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     JWT_SECRET: str = _INSECURE_DEFAULT
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1000000
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     API_KEY_PEPPER: str = _INSECURE_DEFAULT
 
     CORS_ORIGINS: str = "http://localhost:5173"
