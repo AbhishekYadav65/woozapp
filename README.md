@@ -2,6 +2,8 @@
 
 A real-time messaging web app with a notification API. People register with a mobile number and chat one-to-one; external applications (an examination portal, a school system) send notifications to a person's number, and those arrive live in a chat named after the application.
 
+[Open the live app](https://woozapp.vercel.app) (the API may take a minute to wake up)
+
 WoozApp is an independent project. It does not use or connect to WhatsApp, Meta, Twilio or Firebase, and it does not send SMS: a phone number is an account identifier and is never verified.
 
 | Part | Stack | Hosted on |
